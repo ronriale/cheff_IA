@@ -1,6 +1,16 @@
 import streamlit as st
 from PIL import Image
 import utils
+import pyttsx3
+
+def text_to_speech(text):
+    """Convierte texto a voz usando pyttsx3"""
+    try:
+        engine = pyttsx3.init()
+        engine.say(text)
+        engine.runAndWait()
+    except Exception as e:
+        st.error(f"Error al reproducir audio: {e}")
 
 st.set_page_config(layout="centered")
 
@@ -86,6 +96,28 @@ def main():
                         st.subheader("🥗 Beneficios Nutricionales")
                         for benefit in recipe_data["nutritional_benefits"]:
                             st.markdown(f"• {benefit}")
+
+                    st.divider()
+
+                    # Botón para leer en voz alta
+                    if st.button("🔊 Leer receta en voz alta"):
+                        # Construir el texto a leer
+                        text_to_read = f"Receta: {recipe_data['recipe_name']}. "
+
+                        # Ingredientes
+                        text_to_read += "Ingredientes: "
+                        for ing in recipe_data["recipe_ingredients"]:
+                            text_to_read += f"{ing['quantity']} {ing['name']}, "
+                        text_to_read = text_to_read.rstrip(", ") + ". "
+
+                        # Instrucciones
+                        text_to_read += "Instrucciones: "
+                        for i, step in enumerate(recipe_data["instructions"]):
+                            text_to_read += f"Paso {i+1}: {step}. "
+
+                        # Leer en voz alta
+                        text_to_speech(text_to_read)
+                        st.success("Reproduciendo audio...")
                 else:
                     st.error("No se pudo generar una receta. La respuesta de la IA no fue válida. Inténtalo de nuevo.")
 
