@@ -2,15 +2,54 @@ import streamlit as st
 from PIL import Image
 import utils
 import pyttsx3
+import threading
+import time
 
-def text_to_speech(text):
-    """Convierte texto a voz usando pyttsx3"""
+def text_to_speech_parts(text_parts, start_index=0):
+    """Convierte partes de texto a voz con control de pausa"""
     try:
         engine = pyttsx3.init()
-        engine.say(text)
-        engine.runAndWait()
+        st.session_state.tts_engine = engine
+        st.session_state.tts_running = True
+
+        for i in range(start_index, len(text_parts)):
+            if not st.session_state.get('tts_running', True):
+                break
+            engine.say(text_parts[i])
+            engine.runAndWait()
+            time.sleep(0.5)  # Pausa entre frases
+
+        st.session_state.tts_running = False
     except Exception as e:
         st.error(f"Error al reproducir audio: {e}")
+        st.session_state.tts_running = False
+
+def start_tts(text_parts, start_index=0):
+    """Inicia la reproducción en un hilo separado"""
+    if 'tts_thread' in st.session_state and st.session_state.tts_thread.is_alive():
+        st.session_state.tts_thread.join()  # Esperar que termine el hilo anterior
+
+    st.session_state.tts_running = True
+    st.session_state.current_tts_index = start_index
+    st.session_state.tts_thread = threading.Thread(target=text_to_speech_parts, args=(text_parts, start_index))
+    st.session_state.tts_thread.start()
+
+def stop_tts():
+    """Detiene la reproducción"""
+    if 'tts_engine' in st.session_state:
+        try:
+            st.session_state.tts_engine.stop()
+        except:
+            pass
+    st.session_state.tts_running = False
+
+def toggle_tts(text_parts):
+    """Alterna entre iniciar/detener reproducción"""
+    if st.session_state.get('tts_running', False):
+        stop_tts()
+    else:
+        current_index = st.session_state.get('current_tts_index', 0)
+        start_tts(text_parts, current_index)
 
 st.set_page_config(layout="centered")
 
@@ -112,25 +151,36 @@ def main():
 
         st.divider()
 
-        # Botón para leer en voz alta
-        if st.button("🔊 Leer receta en voz alta"):
-            # Construir el texto a leer
-            text_to_read = f"Receta: {recipe_data['recipe_name']}. "
+        # Botón para leer en voz alta con control de pausa
+        # Construir las partes del texto a leer
+        text_parts = []
 
-            # Ingredientes
-            text_to_read += "Ingredientes: "
-            for ing in recipe_data["recipe_ingredients"]:
-                text_to_read += f"{ing['quantity']} {ing['name']}, "
-            text_to_read = text_to_read.rstrip(", ") + ". "
+        # Título de la receta
+        text_parts.append(f"Receta: {recipe_data['recipe_name']}.")
 
-            # Instrucciones
-            text_to_read += "Instrucciones: "
-            for i, step in enumerate(recipe_data["instructions"]):
-                text_to_read += f"Paso {i+1}: {step}. "
+        # Ingredientes
+        ingredients_text = "Ingredientes: "
+        for ing in recipe_data["recipe_ingredients"]:
+            ingredients_text += f"{ing['quantity']} {ing['name']}, "
+        ingredients_text = ingredients_text.rstrip(", ") + "."
+        text_parts.append(ingredients_text)
 
-            # Leer en voz alta
-            text_to_speech(text_to_read)
-            st.success("Reproduciendo audio...")
+        # Instrucciones
+        for i, step in enumerate(recipe_data["instructions"]):
+            text_parts.append(f"Paso {i+1}: {step}.")
+
+        # Estado del botón
+        is_playing = st.session_state.get('tts_running', False)
+        button_text = "⏸️ Pausar lectura" if is_playing else "🔊 Leer receta en voz alta"
+
+        if st.button(button_text):
+            toggle_tts(text_parts)
+
+        # Mostrar estado de reproducción
+        if is_playing:
+            st.info("🎵 Reproduciendo audio... Haz clic en 'Pausar' para detener.")
+        elif st.session_state.get('current_tts_index', 0) > 0:
+            st.success("⏸️ Lectura pausada. Haz clic en 'Leer receta en voz alta' para continuar.")
     elif submit_button and uploaded_file is None:
         st.warning("Por favor, sube una imagen primero.")
 
