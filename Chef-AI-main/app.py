@@ -2,138 +2,69 @@ import streamlit as st
 from PIL import Image
 import utils
 from gtts import gTTS
-import pygame
-import threading
-import time
 import tempfile
 import os
 
-def generate_audio_file(text, filename):
-    """Genera archivo de audio usando gTTS"""
+def read_recipe_aloud(recipe_data):
+    """Lee la receta en voz alta usando gTTS y muestra el reproductor en la app"""
     try:
-        tts = gTTS(text=text, lang='es', slow=False)
+        # Construir el texto completo de la receta
+        text_parts = []
+
+        # Título
+        text_parts.append(f"Receta: {recipe_data['recipe_name']}.")
+
+        # Descripción
+        text_parts.append(recipe_data['description'])
+
+        # Ingredientes
+        ingredients_text = "Ingredientes: "
+        for ing in recipe_data["recipe_ingredients"]:
+            ingredients_text += f"{ing['quantity']} {ing['name']}, "
+        ingredients_text = ingredients_text.rstrip(", ") + "."
+        text_parts.append(ingredients_text)
+
+        # Instrucciones
+        text_parts.append("Instrucciones:")
+        for i, step in enumerate(recipe_data["instructions"]):
+            text_parts.append(f"Paso {i+1}: {step}.")
+
+        # Pro tips si existen
+        if recipe_data.get("pro_tips"):
+            text_parts.append("Consejos profesionales:")
+            for tip in recipe_data["pro_tips"]:
+                text_parts.append(tip)
+
+        # Beneficios nutricionales si existen
+        if recipe_data.get("nutritional_benefits"):
+            text_parts.append("Beneficios nutricionales:")
+            for benefit in recipe_data["nutritional_benefits"]:
+                text_parts.append(benefit)
+
+        # Unir todo el texto
+        full_text = " ".join(text_parts)
+
+        # Crear archivo temporal y generar audio
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.mp3') as temp_file:
+            filename = temp_file.name
+
+        tts = gTTS(text=full_text, lang='es', slow=False)
         tts.save(filename)
-        return True
+
+        # Leer el archivo de audio en bytes para st.audio
+        with open(filename, 'rb') as audio_file:
+            audio_bytes = audio_file.read()
+
+        # Eliminar el archivo temporal
+        os.unlink(filename)
+
+        # Mostrar el reproductor de audio en la aplicación
+        st.audio(audio_bytes, format='audio/mp3')
+
+        st.success("🎵 Audio generado correctamente. Haz clic en el reproductor para escuchar la receta.")
+
     except Exception as e:
         st.error(f"Error generando audio: {e}")
-        return False
-
-def play_audio(filename):
-    """Reproduce audio usando pygame"""
-    try:
-        pygame.mixer.music.load(filename)
-        pygame.mixer.music.play()
-        return True
-    except Exception as e:
-        st.error(f"Error reproduciendo audio: {e}")
-        return False
-
-def pause_audio():
-    """Pausa la reproducción"""
-    try:
-        pygame.mixer.music.pause()
-    except:
-        pass
-
-def unpause_audio():
-    """Reanuda la reproducción"""
-    try:
-        pygame.mixer.music.unpause()
-    except:
-        pass
-
-def stop_audio():
-    """Detiene la reproducción"""
-    try:
-        pygame.mixer.music.stop()
-    except:
-        pass
-
-def get_audio_status():
-    """Obtiene el estado actual de la reproducción"""
-    try:
-        return pygame.mixer.music.get_busy()
-    except:
-        return False
-
-def init_pygame():
-    """Inicializa pygame mixer"""
-    if not pygame.mixer.get_init():
-        pygame.mixer.init()
-
-def generate_recipe_audio(recipe_data):
-    """Genera audio completo de la receta"""
-    text_parts = []
-
-    # Título
-    text_parts.append(f"Receta: {recipe_data['recipe_name']}.")
-
-    # Ingredientes
-    ingredients_text = "Ingredientes: "
-    for ing in recipe_data["recipe_ingredients"]:
-        ingredients_text += f"{ing['quantity']} {ing['name']}, "
-    ingredients_text = ingredients_text.rstrip(", ") + "."
-    text_parts.append(ingredients_text)
-
-    # Instrucciones
-    for i, step in enumerate(recipe_data["instructions"]):
-        text_parts.append(f"Paso {i+1}: {step}.")
-
-    # Unir todo el texto
-    full_text = " ".join(text_parts)
-
-    # Crear archivo temporal
-    with tempfile.NamedTemporaryFile(delete=False, suffix='.mp3') as temp_file:
-        filename = temp_file.name
-
-    if generate_audio_file(full_text, filename):
-        return filename
-    return None
-
-def control_audio():
-    """Función principal de control de audio"""
-    init_pygame()
-
-    # Generar audio si no existe
-    if 'audio_file' not in st.session_state:
-        recipe_data = st.session_state.get('recipe_data')
-        if recipe_data:
-            audio_file = generate_recipe_audio(recipe_data)
-            if audio_file:
-                st.session_state.audio_file = audio_file
-                st.session_state.audio_status = 'stopped'
-            else:
-                st.error("Error generando audio")
-                return
-
-    audio_file = st.session_state.get('audio_file')
-    if not audio_file or not os.path.exists(audio_file):
-        st.error("Archivo de audio no encontrado")
-        return
-
-    # Control de reproducción
-    if st.session_state.get('audio_status') == 'stopped':
-        if play_audio(audio_file):
-            st.session_state.audio_status = 'playing'
-    elif st.session_state.get('audio_status') == 'playing':
-        pause_audio()
-        st.session_state.audio_status = 'paused'
-    elif st.session_state.get('audio_status') == 'paused':
-        unpause_audio()
-        st.session_state.audio_status = 'playing'
-
-def stop_audio_complete():
-    """Detiene completamente la reproducción y limpia"""
-    stop_audio()
-    st.session_state.audio_status = 'stopped'
-
-def restart_audio():
-    """Reinicia la reproducción desde el principio"""
-    stop_audio()
-    audio_file = st.session_state.get('audio_file')
-    if audio_file and os.path.exists(audio_file):
-        play_audio(audio_file)
-        st.session_state.audio_status = 'playing'
 
 st.set_page_config(layout="centered")
 
@@ -235,53 +166,12 @@ def main():
 
         st.divider()
 
-        # Controles de audio con gTTS y pygame
-        st.subheader("🎵 Audio de la Receta")
+        # Botón para leer la receta en voz alta
+        st.subheader("🎵 Leer Receta en Voz Alta")
 
-        # Estado actual
-        audio_status = st.session_state.get('audio_status', 'stopped')
-
-        col1, col2, col3 = st.columns(3)
-
-        with col1:
-            if audio_status == 'stopped':
-                button_text = "🔊 Reproducir"
-                button_type = "primary"
-            elif audio_status == 'playing':
-                button_text = "⏸️ Pausar"
-                button_type = "secondary"
-            else:  # paused
-                button_text = "▶️ Reanudar"
-                button_type = "primary"
-
-            if st.button(button_text, type=button_type, use_container_width=True):
-                control_audio()
-
-        with col2:
-            if st.button("⏹️ Detener", type="secondary", use_container_width=True):
-                stop_audio_complete()
-
-        with col3:
-            if st.button("🔄 Reiniciar", type="secondary", use_container_width=True):
-                restart_audio()
-
-        # Indicador de estado
-        if audio_status == 'playing':
-            st.success("🎵 Reproduciendo audio...")
-        elif audio_status == 'paused':
-            st.warning("⏸️ Audio pausado")
-        elif audio_status == 'stopped':
-            st.info("⏹️ Audio detenido")
-
-        # Barra de progreso (simulada)
-        if audio_status in ['playing', 'paused']:
-            try:
-                # Intentar obtener posición del audio (si pygame lo soporta)
-                if pygame.mixer.music.get_busy():
-                    # Nota: pygame no tiene método directo para obtener posición
-                    st.info("Audio en reproducción...")
-            except:
-                pass
+        if st.button("🔊 Leer en Voz Alta", type="primary", use_container_width=True):
+            with st.spinner("Generando audio de la receta... 🎵"):
+                read_recipe_aloud(recipe_data)
     elif submit_button and uploaded_file is None:
         st.warning("Por favor, sube una imagen primero.")
 
